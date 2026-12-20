@@ -8,6 +8,7 @@ import random
 import time
 import json
 import glob
+from collections import deque
 from pygame.locals import *
 from game_data import *
 from game_text import *
@@ -96,7 +97,7 @@ DIRECTION_KEY_GROUPS = (
     (DIR_LEFT, (K_LEFT, K_a)),
     (DIR_RIGHT, (K_RIGHT, K_d)),
 )
-DIRECTION_REPEAT_DELAY_MS = 240
+INPUT_POLL_INTERVAL = 0.005
 
 
 class BufferedKeyState:
@@ -337,8 +338,8 @@ class Game:
         self.prev_z = False
         self.direction_input = set()
         self.direction_physical = set()
-        self.direction_held = set()
-        self.direction_hold_start_tick = 0
+        self.direction_pending = deque()
+        self.direction_active_presses = {}
         self.boss_talk_char_count = 0
         self.boss_talk_last_tick = 0
         self.move_bgm_path = ""
@@ -418,34 +419,24 @@ class Game:
         self.floor_flip_map = [[random.randint(0, 1) for j in range(DUNGEON_W)] for i in range(DUNGEON_H)]
 
     # 現フレームの方向キー/WSAD入力を押下瞬間と長押しリピートに分けて更新する
-    def update_direction_input(self, key, now_tick):
-        buffered_dirs = self.get_directions_from_buffer(key)
-        held_dirs = self.get_directions_from_pressed(key)
+    def update_direction_input(self, key):
+        physical_dirs = self.get_directions_from_pressed(key)
         self.direction_input = set()
-        self.direction_physical = held_dirs
-        if not held_dirs:
-            self.direction_held = set()
+        self.direction_physical = physical_dirs
+        if self.direction_pending:
+            press = self.direction_pending.popleft()
+            self.direction_input.add(press["direction"])
+            # 同時に押されている別方向も同じ更新で処理し、斜め移動を維持する。
+            if self.direction_active_presses.get(press["key_code"]) == press["press_id"]:
+                self.direction_input.update(physical_dirs)
+                self.direction_pending = deque(
+                    pending for pending in self.direction_pending
+                    if not (pending["direction"] != press["direction"] and
+                            self.direction_active_presses.get(pending["key_code"]) == pending["press_id"] and
+                            pending["direction"] in self.direction_input)
+                )
             return
-        if buffered_dirs - self.direction_held:
-            self.direction_input = set(held_dirs)
-            self.direction_held = set(held_dirs)
-            self.direction_hold_start_tick = now_tick
-            return
-        if held_dirs != self.direction_held:
-            self.direction_input = set(held_dirs)
-            self.direction_held = set(held_dirs)
-            self.direction_hold_start_tick = now_tick
-            return
-        if now_tick - self.direction_hold_start_tick >= DIRECTION_REPEAT_DELAY_MS:
-            self.direction_input = set(held_dirs)
-
-    # KEYDOWNイベントに含まれる方向入力を集合で返す
-    def get_directions_from_buffer(self, key):
-        directions = set()
-        for direction, keys in DIRECTION_KEY_GROUPS:
-            if any(key_code in key.buffered_keys for key_code in keys):
-                directions.add(direction)
-        return directions
+        self.direction_input = set(physical_dirs)
 
     # 現在押下されている方向入力を集合で返す
     def get_directions_from_pressed(self, key):
@@ -4153,7 +4144,6 @@ class Game:
         pygame .init ()
         pygame .display .set_caption ("One hour Dungeon")
         screen =pygame .display .set_mode ((0 ,0 ),FULLSCREEN )
-        clock =pygame .time .Clock ()
         font =self.get_font (25 )
         fontS =self.get_font (18 )
 
@@ -4161,18 +4151,39 @@ class Game:
         self.se = se
         self.apply_audio_volumes ()
         buffered_keys =set ()
+        pressed_keys =set ()
+        press_sequence =0
 
-        while True :
+        # 次のゲーム更新を待つ間もイベントを取得し、短い押下を保持する。
+        def poll_input_events ():
+            nonlocal press_sequence
             for event in pygame .event .get ():
                 if event .type ==QUIT :
                     pygame .quit ()
                     sys .exit ()
-                if event .type ==KEYDOWN :
-                    buffered_keys .add (event .key )
+                if event .type in (KEYDOWN ,KEYUP ):
+                    was_down =event .key in pressed_keys
+                    if event .type ==KEYDOWN :
+                        pressed_keys .add (event .key )
+                    else :
+                        pressed_keys .discard (event .key )
+                    direction =next ((direction for direction ,keys in DIRECTION_KEY_GROUPS if event .key in keys),None )
+                    if direction and event .type ==KEYDOWN and not was_down:
+                        press_sequence +=1
+                        press_id =press_sequence
+                        self.direction_active_presses [event .key ]=press_id
+                        self.direction_pending .append ({"direction":direction ,"key_code":event .key ,"press_id":press_id })
+                    elif direction and event .type ==KEYUP:
+                        self.direction_active_presses .pop (event .key ,None )
+                    if event .type ==KEYDOWN :
+                        buffered_keys .add (event .key )
 
+        while True :
+            frame_start =time .monotonic ()
+            poll_input_events ()
             self.tmr =self.tmr +1 
             key =BufferedKeyState (pygame .key .get_pressed (),buffered_keys )
-            self.update_direction_input (key ,pygame .time .get_ticks ())
+            self.update_direction_input (key )
             accept =K_RETURN in buffered_keys or K_z in buffered_keys or (key [K_RETURN ]and not self.prev_return )or (key [K_z ]and not self.prev_z )
 
             if self.idx ==0 :# タイトル画面
@@ -6503,10 +6514,15 @@ class Game:
                     self.tmr =0
 
             pygame .display .update ()
-            clock .tick (10 )
             self.prev_return = key [K_RETURN ]
             self.prev_z = key [K_z ]
             buffered_keys .clear ()
+            while True:
+                remaining =frame_start +0.1 -time .monotonic ()
+                if remaining <=0:
+                    break
+                time .sleep (min (INPUT_POLL_INTERVAL ,remaining ))
+                poll_input_events ()
 
 
 # Gameインスタンスを作成してゲームのメインループを開始する
