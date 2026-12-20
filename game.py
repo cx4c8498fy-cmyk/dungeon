@@ -49,6 +49,7 @@ BATTLE_UI_LAYOUT = {
 
 WEAPON_LEVEL_ATTRS = {"shield": "pl_shield", "armor": "pl_armor", "sword": "pl_sword"}
 EQUIP_SLOT_ATTRS = {"shield": "eq_shield", "armor": "eq_armor", "sword": "eq_sword"}
+WEAPON_UPGRADE_ITEM_ATTRS = {"sword": "tool_sword_polish", "shield": "tool_shield_harden", "armor": "tool_armor_patch"}
 MODE_LABELS = {"normal": "ノーマル", "hard": "ハード"}
 TITLE_MAIN_OPTIONS = ["はじめから", "つづきから", "音楽をきく", "ゲーム終了"]
 MUSIC_DEFAULT_UNLOCKED = {"bgm_title.mp3", "bgm_battle_0.mp3", "bgm_battle_1.mp3"}
@@ -255,6 +256,7 @@ class Game:
         self.tool_cmd = 0
         self.tool_confirm_active = False
         self.tool_confirm_cmd = 0
+        self.tool_use_count = 1
         self.tool_growth_choice_active = False
         self.tool_growth_choice_cmd = 0
         self.tool_weapon_choice_active = False
@@ -3049,7 +3051,14 @@ class Game:
                 self.update_player_images()
             self.equip_accept_lock = True
 
-    # どうぐ一覧、所持数、説明文、使用確認/強化選択ウィンドウを描画する
+    # 個数と増減可能な方向を表示する
+    def draw_tool_quantity (self ,bg ,fnt ,x ,y ,count ,maximum ):
+        self.draw_text (bg ,"<",x ,y ,fnt ,WHITE if count >1 else GRAY )
+        count_text =str (count )
+        self.draw_text (bg ,count_text ,x +42 -fnt .size (count_text )[0 ]//2 ,y ,fnt ,WHITE )
+        self.draw_text (bg ,">",x +68 ,y ,fnt ,WHITE if count <maximum else GRAY )
+
+    # どうぐ一覧、所持数、説明文、使用個数/強化選択ウィンドウを描画する
     def draw_tool_inventory (self ,bg ,fnt ):
         tools =self.get_tool_entries ()
         win_w =520
@@ -3081,20 +3090,19 @@ class Game:
             selected_tool =tools [self.tool_cmd ]
         self.draw_tool_description (bg ,fnt ,selected_tool )
         if self.tool_confirm_active and len (tools )>0 :
-            confirm_options =["はい","いいえ"]
-            confirm_message ="使用しますか？"
             box_w =220
-            box_h =96
+            box_h =106
             box_x =win_x +win_w -box_w -20
             box_y =win_y +win_h -box_h -46
             pygame .draw .rect (bg ,BLACK ,[box_x ,box_y ,box_w ,box_h ])
             pygame .draw .rect (bg ,WHITE ,[box_x ,box_y ,box_w ,box_h ],2 )
-            self.draw_text (bg ,confirm_message ,box_x +16 ,box_y +10 ,fnt ,WHITE )
-            for i, label in enumerate (confirm_options ):
-                y =box_y +44 +i *24
-                if self.tool_confirm_cmd ==i :
-                    self.draw_text (bg ,"▶",box_x +16 ,y ,fnt ,WHITE )
-                self.draw_text (bg ,label ,box_x +42 ,y ,fnt ,WHITE )
+            self.draw_text (bg ,"いくつ使用しますか？" ,box_x +16 ,box_y +10 ,fnt ,WHITE )
+            if self.tool_confirm_cmd ==0 :
+                self.draw_text (bg ,"▶",box_x +16 ,box_y +44 ,fnt ,WHITE )
+            self.draw_tool_quantity (bg ,fnt ,box_x +48 ,box_y +44 ,self.tool_use_count ,self.get_recovery_tool_max (selected_tool ["id"]))
+            if self.tool_confirm_cmd ==1 :
+                self.draw_text (bg ,"▶",box_x +16 ,box_y +72 ,fnt ,WHITE )
+            self.draw_text (bg ,"使用しない",box_x +42 ,box_y +72 ,fnt ,WHITE )
         if self.tool_growth_choice_active :
             options =["生命 +4","攻撃 +2","魔力 +100"]
             box_w =250
@@ -3112,7 +3120,7 @@ class Game:
         if self.tool_weapon_choice_active :
             options =self.tool_weapon_choice_targets
             line_h_choice =26
-            box_w =340
+            box_w =420
             box_h =84 +line_h_choice *max (1 ,len (options ))
             box_x =win_x +win_w -box_w -20
             box_y =win_y +win_h -box_h -46
@@ -3127,6 +3135,8 @@ class Game:
                     self.draw_text (bg ,"▶",box_x +16 ,y ,fnt ,WHITE )
                 text_col =WHITE if target .get ("can_upgrade",True )else GRAY
                 self.draw_text (bg ,label ,box_x +42 ,y ,fnt ,text_col )
+                if self.tool_weapon_choice_cmd ==i and target .get ("can_upgrade",True ):
+                    self.draw_tool_quantity (bg ,fnt ,box_x +box_w -105 ,y ,self.tool_use_count ,self.get_weapon_upgrade_max (target ))
         if self.tool_warp_choice_active :
             options =self.get_warp_choice_entries ()
             line_h_choice =26
@@ -3399,9 +3409,16 @@ class Game:
         self.tool_weapon_choice_targets =targets
         self.tool_weapon_choice_tool_id =tool_id
         self.tool_weapon_choice_prompt ="どの武器に使用しますか？"
+        self.tool_use_count =1
         return True
 
-    # 選択された所持武具を1レベル強化し、対応する強化素材を1個消費する
+    # 素材の所持数と武具レベルの上限から、使用できる最大個数を返す
+    def get_weapon_upgrade_max (self ,target ):
+        group =target ["group"]
+        level =getattr (self ,WEAPON_LEVEL_ATTRS [group ])[target ["slot"]]
+        return min (getattr (self ,WEAPON_UPGRADE_ITEM_ATTRS [group ]),max (0 ,99 -level ))
+
+    # 選択された所持武具を指定個数分強化し、対応する素材を消費する
     def apply_weapon_upgrade (self ):
         if not self.tool_weapon_choice_active:
             return False
@@ -3412,32 +3429,44 @@ class Game:
             return False
         group =target ["group"]
         slot =target ["slot"]
-        if group =="sword" and self.tool_sword_polish >0 and self.pl_sword [slot ]>0 :
-            self.tool_sword_polish -=1
-            self.pl_sword [slot ]=min (99 ,self.pl_sword [slot ]+1 )
-            return True
-        elif group =="shield" and self.tool_shield_harden >0 and self.pl_shield [slot ]>0 :
-            self.tool_shield_harden -=1
-            self.pl_shield [slot ]=min (99 ,self.pl_shield [slot ]+1 )
-            return True
-        elif group =="armor" and self.tool_armor_patch >0 and self.pl_armor [slot ]>0 :
-            self.tool_armor_patch -=1
-            self.pl_armor [slot ]=min (99 ,self.pl_armor [slot ]+1 )
-            return True
-        return False
+        levels =getattr (self ,WEAPON_LEVEL_ATTRS [group ])
+        amount =min (self.tool_use_count ,self.get_weapon_upgrade_max (target ))
+        if levels [slot ]<=0 or amount <=0 :
+            return False
+        item_attr =WEAPON_UPGRADE_ITEM_ATTRS [group ]
+        setattr (self ,item_attr ,getattr (self ,item_attr )-amount )
+        levels [slot ]+=amount
+        return True
 
-    # 薬草・精霊水・魔結晶を使用し、生命/魔力やチュートリアル進行を更新する
-    def use_selected_tool (self ,tool_id ):
+    # 回復効果が残る個数と所持数から、使用できる最大個数を返す
+    def get_recovery_tool_max (self ,tool_id ):
+        recovery ={
+            "food": (self.tool_food ,40 ,0 ),
+            "magic_water": (self.tool_magic_water ,20 ,20 ),
+            "magic_seed": (self.tool_magic_seed ,0 ,100 ),
+        }
+        count ,life_amount ,mag_amount =recovery [tool_id]
+        life_missing =max (0 ,self.pl_lifemax -self.pl_life )
+        mag_missing =max (0 ,self.pl_magmax -self.pl_mag )
+        life_count =(life_missing +life_amount -1 )//life_amount if life_amount else 0
+        mag_count =(mag_missing +mag_amount -1 )//mag_amount if mag_amount else 0
+        return min (count ,max (life_count ,mag_count ))
+
+    # 薬草・精霊水・魔結晶を指定個数使用し、生命/魔力やチュートリアル進行を更新する
+    def use_selected_tool (self ,tool_id ,amount =1 ):
+        amount =min (amount ,self.get_recovery_tool_max (tool_id ))
+        if amount <=0 :
+            return
         if tool_id =="food" and self.tool_food >0 :
-            self.tool_food -=1 
-            self.pl_life =min (self.pl_life +40 ,self.pl_lifemax )
+            self.tool_food -=amount
+            self.pl_life =min (self.pl_life +40 *amount ,self.pl_lifemax )
         elif tool_id =="magic_water" and self.tool_magic_water >0 :
-            self.tool_magic_water -=1 
-            self.pl_life =min (self.pl_life +20 ,self.pl_lifemax )
-            self.pl_mag =min (self.pl_mag +20 ,self.pl_magmax )
+            self.tool_magic_water -=amount
+            self.pl_life =min (self.pl_life +20 *amount ,self.pl_lifemax )
+            self.pl_mag =min (self.pl_mag +20 *amount ,self.pl_magmax )
         elif tool_id =="magic_seed" and self.tool_magic_seed >0 :
-            self.tool_magic_seed -=1 
-            self.pl_mag =min (self.pl_mag +100 ,self.pl_magmax )
+            self.tool_magic_seed -=amount
+            self.pl_mag =min (self.pl_mag +100 *amount ,self.pl_magmax )
             if self.tutorial_enabled and self.floor ==1 :
                 self.tutorial_progress ["room4_item_used"]=True
                 self.update_tutorial_floor_state ()
@@ -4564,6 +4593,14 @@ class Game:
                         self.move_weapon_choice_cursor (-1 )
                     if self.input_down(key):
                         self.move_weapon_choice_cursor (1 )
+                    if self.tool_weapon_choice_targets:
+                        target =self.tool_weapon_choice_targets [self.tool_weapon_choice_cmd ]
+                        maximum =self.get_weapon_upgrade_max (target )
+                        self.tool_use_count =min (self.tool_use_count ,maximum )
+                        if self.input_left(key):
+                            self.tool_use_count =max (1 ,self.tool_use_count -1 )
+                        if self.input_right(key):
+                            self.tool_use_count =min (maximum ,self.tool_use_count +1 )
                     if (key [K_x ]or key [K_BACKSPACE ]) and not self.tool_back_lock:
                         self.tool_back_lock = True
                         self.tool_weapon_choice_active = False
@@ -4609,29 +4646,24 @@ class Game:
                         self.tool_confirm_cmd -=1 
                     if self.input_down(key)and self.tool_confirm_cmd <1 :
                         self.tool_confirm_cmd +=1 
+                    if self.tool_confirm_cmd ==0 and tool_entries:
+                        if self.input_left(key):
+                            self.tool_use_count =max (1 ,self.tool_use_count -1 )
+                        if self.input_right(key):
+                            maximum =self.get_recovery_tool_max (tool_entries [self.tool_cmd ]["id"])
+                            self.tool_use_count =min (maximum ,self.tool_use_count +1 )
                     if (key [K_x ]or key [K_BACKSPACE ]) and not self.tool_back_lock:
                         self.tool_back_lock = True
                         self.tool_confirm_active = False
                     elif accept and not self.tool_accept_lock:
                         if self.tool_confirm_cmd ==0 and len (tool_entries )>0 and tool_entries [self.tool_cmd ]["usable"]:
                             selected_tool_id =tool_entries [self.tool_cmd ]["id"]
-                            if selected_tool_id =="growth_essence":
-                                self.tool_growth_choice_active = True
-                                self.tool_growth_choice_cmd =0
-                            elif selected_tool_id in ("sword_polish","shield_harden","armor_patch"):
-                                if self.start_weapon_upgrade_choice (selected_tool_id ):
-                                    self.tool_accept_lock = True
-                            elif selected_tool_id =="warp":
-                                self.tool_warp_choice_active =True
-                                self.tool_warp_choice_cmd =len (self.get_warp_choice_entries ())-1
-                                self.tool_accept_lock =True
-                            else:
-                                self.use_selected_tool (selected_tool_id)
-                                tool_entries =self.get_tool_entries ()
-                                if len (tool_entries )==0 :
-                                    self.tool_cmd =0
-                                elif self.tool_cmd >=len (tool_entries ):
-                                    self.tool_cmd =len (tool_entries )-1
+                            self.use_selected_tool (selected_tool_id ,self.tool_use_count)
+                            tool_entries =self.get_tool_entries ()
+                            if len (tool_entries )==0 :
+                                self.tool_cmd =0
+                            elif self.tool_cmd >=len (tool_entries ):
+                                self.tool_cmd =len (tool_entries )-1
                         self.tool_confirm_active = False
                         self.tool_accept_lock = True
                 else:
@@ -4659,9 +4691,13 @@ class Game:
                                     self.tool_warp_choice_active =True
                                     self.tool_warp_choice_cmd =len (self.get_warp_choice_entries ())-1
                                     self.tool_accept_lock =True
+                                elif self.get_recovery_tool_max (selected_tool_id )==0:
+                                    self.show_tool_notice ("これ以上　回復する必要はありません")
+                                    self.tool_accept_lock =True
                                 else:
                                     self.tool_confirm_active = True
                                     self.tool_confirm_cmd = 0
+                                    self.tool_use_count = 1
                                     self.tool_accept_lock = True
 
             elif self.idx ==35 :# 装備変更
