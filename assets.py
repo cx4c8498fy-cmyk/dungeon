@@ -69,13 +69,13 @@ def load_images(base_path: str) -> ImageAssets:
 def load_sounds(base_path: str) -> list:
     """Load sound effects and jingles in the existing order."""
     return [
-        pygame.mixer.Sound(base_path + "/sound/ohd_se_attack.wav"),
+        pygame.mixer.Sound(base_path + "/sound/se_attack.mp3"),
         pygame.mixer.Sound(base_path + "/sound/se_blaze.wav"),
-        pygame.mixer.Sound(base_path + "/sound/ohd_se_potion.wav"),
+        pygame.mixer.Sound(base_path + "/sound/se_potion.mp3"),
         pygame.mixer.Sound(base_path + "/sound/jin_levup.mp3"),
         pygame.mixer.Sound(base_path + "/sound/jin_win.wav"),
         pygame.mixer.Sound(base_path + "/sound/se_magic.wav"),
-        pygame.mixer.Sound(base_path + "/sound/jin_bosswin.wav"),
+        pygame.mixer.Sound(base_path + "/sound/jin_bosswin.mp3"),
         pygame.mixer.Sound(base_path + "/sound/se_guard.wav"),
         pygame.mixer.Sound(base_path + "/sound/se_magup.wav"),
         pygame.mixer.Sound(base_path + "/sound/se_kakera.wav"),
@@ -85,6 +85,7 @@ def load_sounds(base_path: str) -> list:
         pygame.mixer.Sound(base_path + "/sound/se_fire.mp3"),
         pygame.mixer.Sound(base_path + "/sound/se_hard.mp3"),
         pygame.mixer.Sound(base_path + "/sound/se_ice.mp3"),
+        pygame.mixer.Sound(base_path + "/sound/se_emyattack.mp3"),
     ]
 
 

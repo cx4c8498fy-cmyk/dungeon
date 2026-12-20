@@ -6052,7 +6052,7 @@ class Game:
                         self.tmr =self.tmr+6
                     else:
                         self.set_message (f"　{self.emy_name}の　攻撃！")
-                        se [0 ].play ()
+                        se [0 if self.emy_typ in (119 ,120 ,121 ,122 ) else 16 ].play ()
                         self.emy_step =30 
                 if self.tmr ==7 :
                     pro =0 
@@ -6080,7 +6080,7 @@ class Game:
                             dmg =dmg *self.get_guard_damage_multiplier ()
                     if self.emy_typ ==2 or self.emy_typ ==110 :
                         if random .random ()>0.7 :
-                            se [0 ].play ()
+                            se [16 ].play ()
                             self.set_message ("　会心の一撃！")
                             dmg =dmg *1.5
                     if self.emy_typ ==117 : #インフェルノの火力が低下
@@ -6242,7 +6242,7 @@ class Game:
                 defence =self.get_equipped_defence ()
                 if self.tmr ==5 :
                     self.set_message (f"　{self.emy_name}の　攻撃！")
-                    se [0 ].play ()
+                    se [0 if self.emy_typ in (119 ,120 ,121 ,122 ) else 16 ].play ()
                     self.emy_step =30 
                 if self.tmr ==9 :
                     dmg =max (self.emy_str +random .randint (0 ,9 )-defence ,1 )
