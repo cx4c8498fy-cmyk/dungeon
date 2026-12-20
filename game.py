@@ -837,6 +837,7 @@ class Game:
             110 :"boss_110",
             111 :"boss_111",
             112 :"boss_112",
+            113 :"boss_113",
             114 :"boss_114",
             115 :"boss_115",
             116 :"boss_116",
@@ -848,8 +849,6 @@ class Game:
             return random .choice (["boss_119_a","boss_119_b"])
         if self.emy_typ ==120 :
             return random .choice (["boss_120_a","boss_120_b"])
-        if self.boss ==1 and self.floor ==40:
-            return "boss_40"
         auto_settings =[
             setting for setting in self.get_auto_equip_settings ()
             if setting ["type"]=="bool" and setting ["enabled"]
